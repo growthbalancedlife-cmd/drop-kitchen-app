@@ -1,0 +1,951 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>The D.R.O.P. Kitchen - Management System</title>
+  
+  <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@400;700;900&family=Libre+Baskerville:ital,wght@0,400;0,700;1,400&display=swap" rel="stylesheet" />
+  <script src="https://unpkg.com/react@18/umd/react.development.js" crossorigin></script>
+  <script src="https://unpkg.com/react-dom@18/umd/react-dom.development.js" crossorigin></script>
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+
+  <style>
+    body {
+      margin: 0;
+      padding: 0;
+      background-color: #faf5ef;
+      
+      /* BRANDED BACKGROUND */
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='550' height='550' viewBox='0 0 550 550'%3E%3Cg transform='rotate(-20 275 275)' opacity='0.04'%3E%3Ctext x='50%25' y='48%25' text-anchor='middle' font-family='Playfair Display, serif' font-size='46' font-weight='900' fill='%233a2a1a'%3ETHE D.R.O.P. KITCHEN%3C/text%3E%3Ctext x='50%25' y='55%25' text-anchor='middle' font-family='Libre Baskerville, serif' font-size='16' letter-spacing='2' fill='%23c94040'%3EDiverse Recipes, Outstanding Palate%3C/text%3E%3C/g%3E%3C/svg%3E");
+      background-size: 550px 550px;
+      background-position: center;
+      background-attachment: fixed;
+      
+      -webkit-font-smoothing: antialiased;
+    }
+    
+    ::-webkit-scrollbar { width: 8px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: #e0d0c0; border-radius: 4px; }
+    ::-webkit-scrollbar-thumb:hover { background: #c9a87a; }
+
+    @media print {
+      body { 
+        background-color: #ffffff !important; 
+        background-image: none !important; 
+      }
+      .hide-on-print { display: none !important; }
+      .modal-overlay { 
+        position: static !important; 
+        background: transparent !important; 
+        padding: 0 !important; 
+        display: block !important;
+      }
+      .modal-content {
+        box-shadow: none !important;
+        border: none !important;
+        max-width: 100% !important;
+        overflow: visible !important;
+        max-height: none !important;
+        margin: 0 !important;
+        padding: 0 !important;
+      }
+      .no-print { display: none !important; }
+      * {
+        -webkit-print-color-adjust: exact !important;
+        print-color-adjust: exact !important;
+      }
+      .page-break-inside-avoid { page-break-inside: avoid; }
+    }
+  </style>
+</head>
+<body>
+  <div id="root"></div>
+
+  <script type="text/babel">
+    const { useState, useEffect, useCallback, useRef, useMemo } = React;
+
+    const CATEGORIES = ["Breakfast", "Brunch", "Lunch", "Dinner", "Appetizer", "Soup", "Salad", "Dessert", "Snack", "Beverage", "Side Dish", "Baked Goods"];
+    const STATIONS = ["Unassigned", "Hot Line", "Garde Manger (Cold)", "Pastry / Dessert", "Prep", "Grill", "Sauté", "Bar"];
+    const DIFFICULTIES = ["Easy", "Medium", "Hard", "Expert"];
+    const REHEAT_OPTIONS = ["Microwave", "Oven", "Air Fryer", "Stovetop"];
+    const STATUS_OPTIONS = ["Plan to Make", "Made"];
+    const DIETARY_TAGS = ["Gluten-Free", "Dairy-Free", "Vegan", "Vegetarian", "Contains Nuts", "Nut-Free", "Pescatarian", "Keto"];
+    const UNITS = ["g","kg","oz","lb","ml","l","tsp","tbsp","cup","fl oz","piece","slice","clove","bunch","pinch","to taste",""];
+    const PALETTE_COLORS = ["#c94040","#c97840","#c9b840","#78c940","#40c978","#40c9b8","#4078c9","#7840c9","#c940b8","#c94078"];
+
+    const EMPTY_RECIPE = {
+      id: null, name: "", description: "", category: "Dinner", station: "Unassigned", status: "Plan to Make", difficulty: "Medium",
+      prepTime: "", cookTime: "", totalTime: "", flavorRating: 0, presentationRating: 0, ingredientCost: "",
+      sellPrice: "", portions: "", freezerFriendly: false, reheating: [], dietaryTags: [], onMenu: false, notes: "", dateMade: "",
+      imageColor: "#c94040", photo: null, ingredients: [], instructions: [],
+    };
+
+    const EMPTY_MENU = {
+      id: null, name: "", date: "", notes: "", items: [] 
+    };
+
+    const theme = {
+      colors: {
+        primary: "#c94040", textMain: "#3a2a1a", textLight: "#888", textAccent: "#7a5c3a",
+        bgMain: "#fffdf9", bgAlt: "#fdf6ef", border: "#e0d0c0", borderLight: "#f0e0d0",
+      },
+      fonts: { main: "'Libre Baskerville', serif", display: "'Playfair Display', serif" },
+      input: {
+        width: "100%", padding: "8px 10px", border: "1.5px solid #e0d0c0", borderRadius: 6,
+        fontFamily: "'Libre Baskerville', serif", fontSize: 13, background: "#fffdf9",
+        color: "#3a2a1a", outline: "none", boxSizing: "border-box"
+      },
+      label: { fontSize: 11, fontFamily: "'Libre Baskerville', serif", color: "#7a5c3a", letterSpacing: 1, textTransform: "uppercase", marginBottom: 4 }
+    };
+
+    const parseCulinaryQty = (qtyStr) => {
+      if (!qtyStr) return null;
+      const parts = qtyStr.toString().trim().split(' ');
+      let total = 0;
+      for (let p of parts) {
+        if (p.includes('/')) {
+          const [n, d] = p.split('/');
+          if (!isNaN(n) && !isNaN(d) && d !== '0') total += (parseFloat(n) / parseFloat(d));
+        } else if (!isNaN(p)) {
+          total += parseFloat(p);
+        } else {
+          return null; 
+        }
+      }
+      return total;
+    };
+
+    function formatQty(num) {
+      if (!num) return "";
+      return Number.isInteger(num) ? num.toString() : num.toFixed(2).replace(/\.00$/, '');
+    }
+
+    // --- Core Components ---
+    function Badge({ color, children, outline = false }) {
+      return (
+        <span style={{ 
+          background: outline ? "transparent" : color, 
+          color: outline ? color : "#fff", 
+          border: outline ? `1px solid ${color}` : "none",
+          borderRadius: 4, padding: "2px 8px", fontSize: 11, fontFamily: theme.fonts.main, letterSpacing: 0.5, fontWeight: 600 
+        }}>{children}</span>
+      );
+    }
+
+    function StarRating({ value, onChange, label }) {
+      const [hover, setHover] = useState(0);
+      return (
+        <div style={{ marginBottom: 10 }}>
+          <div style={theme.label}>{label}</div>
+          <div style={{ display: "flex", gap: 4 }}>
+            {[1,2,3,4,5].map(star => (
+              <span
+                key={star}
+                onClick={() => onChange && onChange(star === value ? 0 : star)}
+                onMouseEnter={() => onChange && setHover(star)}
+                onMouseLeave={() => onChange && setHover(0)}
+                style={{
+                  fontSize: 22,
+                  cursor: onChange ? "pointer" : "default",
+                  color: star <= (hover || value) ? theme.colors.primary : "#ddd",
+                  transition: "color 0.15s",
+                  lineHeight: 1
+                }}
+              >★</span>
+            ))}
+            {value > 0 && <span style={{ fontSize: 12, color: theme.colors.textAccent, alignSelf: "center", marginLeft: 4 }}>{value}/5</span>}
+          </div>
+        </div>
+      );
+    }
+
+    function StatusBadge({ status }) {
+      return <Badge color={status === "Made" ? "#2196F3" : "#9E9E9E"}>{status}</Badge>;
+    }
+
+    function DifficultyBadge({ level }) {
+      const colors = { Easy: "#4CAF50", Medium: "#FF9800", Hard: "#E91E63", Expert: "#9C27B0" };
+      return <Badge color={colors[level] || "#888"}>{level}</Badge>;
+    }
+
+    function Input({ label, value, onChange, type = "text", placeholder, min, step, style }) {
+      return (
+        <div style={{ marginBottom: 14, ...style }}>
+          {label && <div style={theme.label}>{label}</div>}
+          <input type={type} value={value} onChange={e => onChange(e.target.value)} placeholder={placeholder} min={min} step={step} style={theme.input} />
+        </div>
+      );
+    }
+
+    function Select({ label, value, onChange, options, style }) {
+      return (
+        <div style={{ marginBottom: 14, ...style }}>
+          {label && <div style={theme.label}>{label}</div>}
+          <select value={value} onChange={e => onChange(e.target.value)} style={{ ...theme.input, cursor: "pointer" }}>
+            {options.map(o => typeof o === 'string' ? <option key={o} value={o}>{o}</option> : <option key={o.value} value={o.value}>{o.label}</option>)}
+          </select>
+        </div>
+      );
+    }
+
+    function CheckboxGroup({ label, options, selected, onChange }) {
+      const toggle = (opt) => {
+        const next = selected.includes(opt) ? selected.filter(x => x !== opt) : [...selected, opt];
+        onChange(next);
+      };
+      return (
+        <div style={{ marginBottom: 14 }}>
+          {label && <div style={theme.label}>{label}</div>}
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+            {options.map(opt => (
+              <label key={opt} style={{ display: "flex", alignItems: "center", gap: 5, cursor: "pointer", fontFamily: theme.fonts.main, fontSize: 13, color: theme.colors.textMain }}>
+                <input type="checkbox" checked={selected.includes(opt)} onChange={() => toggle(opt)} style={{ accentColor: theme.colors.primary }} />
+                {opt}
+              </label>
+            ))}
+          </div>
+        </div>
+      );
+    }
+
+    function Toggle({ label, value, onChange, description }) {
+      return (
+        <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 12 }}>
+          <div onClick={() => onChange(!value)} style={{ width: 44, height: 24, borderRadius: 12, background: value ? theme.colors.primary : "#ddd", position: "relative", cursor: "pointer", transition: "background 0.2s", flexShrink: 0 }}>
+            <div style={{ position: "absolute", top: 2, left: value ? 22 : 2, width: 20, height: 20, borderRadius: "50%", background: "#fff", transition: "left 0.2s", boxShadow: "0 1px 3px rgba(0,0,0,0.2)" }} />
+          </div>
+          <div>
+            <div style={{ fontFamily: theme.fonts.main, fontSize: 13, color: theme.colors.textMain, fontWeight: 600 }}>{label}</div>
+            {description && <div style={{ fontSize: 11, color: theme.colors.textLight }}>{description}</div>}
+          </div>
+        </div>
+      );
+    }
+
+    // --- Complex Form Sections ---
+    function ImageUpload({ value, onChange }) {
+      const [dragging, setDragging] = useState(false);
+      const inputRef = useRef();
+
+      const processFile = (file) => {
+        if (!file || !file.type.startsWith("image/")) return;
+        const reader = new FileReader();
+        reader.onload = (e) => {
+          const img = new Image();
+          img.onload = () => {
+            const canvas = document.createElement("canvas");
+            const MAX = 800;
+            let w = img.width, h = img.height;
+            if (w > MAX || h > MAX) {
+              if (w > h) { h = Math.round(h * MAX / w); w = MAX; }
+              else { w = Math.round(w * MAX / h); h = MAX; }
+            }
+            canvas.width = w; canvas.height = h;
+            canvas.getContext("2d").drawImage(img, 0, 0, w, h);
+            onChange(canvas.toDataURL("image/jpeg", 0.82));
+          };
+          img.src = e.target.result;
+        };
+        reader.readAsDataURL(file);
+      };
+
+      return (
+        <div style={{ marginBottom: 16 }}>
+          <div style={theme.label}>RECIPE PHOTO</div>
+          {value ? (
+            <div style={{ position: "relative", borderRadius: 10, overflow: "hidden", border: `1.5px solid ${theme.colors.border}` }}>
+              <img src={value} alt="Recipe" style={{ width: "100%", maxHeight: 220, objectFit: "cover", display: "block" }} />
+              <div style={{ position: "absolute", top: 8, right: 8, display: "flex", gap: 6 }}>
+                <button onClick={() => inputRef.current.click()} style={{ background: "rgba(0,0,0,0.55)", border: "none", borderRadius: 6, color: "#fff", padding: "5px 10px", cursor: "pointer", fontFamily: theme.fonts.main, fontSize: 12 }}>Change</button>
+                <button onClick={() => onChange(null)} style={{ background: "rgba(180,30,30,0.8)", border: "none", borderRadius: 6, color: "#fff", padding: "5px 10px", cursor: "pointer", fontFamily: theme.fonts.main, fontSize: 12 }}>Remove</button>
+              </div>
+            </div>
+          ) : (
+            <div onClick={() => inputRef.current.click()} onDragOver={e => { e.preventDefault(); setDragging(true); }} onDragLeave={() => setDragging(false)} onDrop={e => { e.preventDefault(); setDragging(false); processFile(e.dataTransfer.files[0]); }}
+              style={{ border: `2px dashed ${dragging ? theme.colors.primary : theme.colors.border}`, borderRadius: 10, padding: "28px 20px", textAlign: "center", cursor: "pointer", background: dragging ? "#fff5f5" : "#fdfaf7", transition: "all 0.15s" }}>
+              <div style={{ fontSize: 32, marginBottom: 8 }}>📷</div>
+              <div style={{ fontFamily: theme.fonts.main, fontSize: 13, color: theme.colors.textAccent, fontWeight: 600 }}>Click to upload or drag & drop</div>
+              <div style={{ fontFamily: theme.fonts.main, fontSize: 11, color: "#aaa", marginTop: 4 }}>JPG, PNG, WEBP — auto-compressed</div>
+            </div>
+          )}
+          <input ref={inputRef} type="file" accept="image/*" style={{ display: "none" }} onChange={e => processFile(e.target.files[0])} />
+        </div>
+      );
+    }
+
+    function IngredientsEditor({ ingredients, onChange }) {
+      const add = () => onChange([...ingredients, { id: Date.now(), name: "", qty: "", unit: "", cost: "", noPurchase: false }]);
+      const remove = (id) => onChange(ingredients.filter(i => i.id !== id));
+      const update = (id, field, val) => onChange(ingredients.map(i => i.id === id ? { ...i, [field]: val } : i));
+
+      return (
+        <div style={{ background: theme.colors.bgAlt, border: `1px solid ${theme.colors.borderLight}`, borderRadius: 10, padding: "14px 16px", marginBottom: 16 }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 10 }}>
+            <div style={{ fontFamily: theme.fonts.display, fontSize: 14, color: theme.colors.textMain, fontWeight: 700 }}>🥕 Ingredients</div>
+            <button onClick={add} style={{ background: theme.colors.primary, border: "none", borderRadius: 6, color: "#fff", padding: "5px 12px", cursor: "pointer", fontFamily: theme.fonts.main, fontSize: 12, fontWeight: 700 }}>+ Add</button>
+          </div>
+          {ingredients.length === 0 && <div style={{ textAlign: "center", padding: "16px 0", color: "#bba", fontFamily: theme.fonts.main, fontSize: 13, fontStyle: "italic" }}>No ingredients yet</div>}
+          
+          {ingredients.length > 0 && (
+            <div style={{ display: "grid", gridTemplateColumns: "2fr 1fr 1fr 1fr auto", gap: 6, marginBottom: 4 }}>
+              {["Ingredient", "Qty", "Unit", "Cost ($)", ""].map((h, i) => (
+                <div key={i} style={{ fontSize: 10, color: "#aa8866", fontFamily: theme.fonts.main, letterSpacing: 1, textTransform: "uppercase" }}>{h}</div>
+              ))}
+            </div>
+          )}
+
+          {ingredients.map((ing, idx) => (
+            <div key={ing.id} style={{ marginBottom: 8 }}>
+              <div style={{ display: "grid", gridTemplateColumns: "2fr 1fr 1fr 1fr auto", gap: 6, marginBottom: 4, alignItems: "center" }}>
+                <input value={ing.name} onChange={e => update(ing.id, "name", e.target.value)} placeholder={`Ingredient ${idx+1}`} style={{...theme.input, padding: "7px 8px"}} />
+                <input value={ing.qty} onChange={e => update(ing.id, "qty", e.target.value)} placeholder="2" style={{...theme.input, padding: "7px 8px"}} />
+                <select value={ing.unit} onChange={e => update(ing.id, "unit", e.target.value)} style={{ ...theme.input, padding: "7px 8px", cursor: "pointer" }}>
+                  {UNITS.map(u => <option key={u} value={u}>{u || "—"}</option>)}
+                </select>
+                <input value={ing.noPurchase ? "" : ing.cost} onChange={e => update(ing.id, "cost", e.target.value)} placeholder={ing.noPurchase ? "On hand" : "0.00"} disabled={ing.noPurchase} type={ing.noPurchase ? "text" : "number"} min="0" step="0.01" style={{ ...theme.input, padding: "7px 8px", background: ing.noPurchase ? "#f5f0ea" : theme.colors.bgMain, color: ing.noPurchase ? "#bba" : theme.colors.textMain, cursor: ing.noPurchase ? "not-allowed" : "text" }} />
+                <button onClick={() => remove(ing.id)} style={{ background: "none", border: "none", color: theme.colors.primary, cursor: "pointer", fontSize: 16, padding: "4px 6px" }}>✕</button>
+              </div>
+              <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 11, color: theme.colors.textAccent, fontFamily: theme.fonts.main, cursor: "pointer", marginLeft: 2 }}>
+                <input type="checkbox" checked={ing.noPurchase} onChange={e => update(ing.id, "noPurchase", e.target.checked)} style={{ accentColor: theme.colors.primary, cursor: "pointer" }} />
+                No purchase necessary (already on hand / free)
+              </label>
+            </div>
+          ))}
+
+          {ingredients.some(i => !i.noPurchase && parseFloat(i.cost) > 0) && (
+            <div style={{ borderTop: "1px solid #e8d5c0", marginTop: 6, paddingTop: 8, display: "flex", justifyContent: "flex-end" }}>
+              <span style={{ fontFamily: theme.fonts.main, fontSize: 13, color: theme.colors.textMain }}>
+                Ingredient total: <strong style={{ color: theme.colors.primary }}>
+                  ${ingredients.reduce((sum, i) => sum + (i.noPurchase ? 0 : parseFloat(i.cost) || 0), 0).toFixed(2)}
+                </strong>
+                {ingredients.some(i => i.noPurchase) && (
+                  <span style={{ fontSize: 11, color: "#aaa", marginLeft: 6 }}>
+                    ({ingredients.filter(i => i.noPurchase).length} on-hand item{ingredients.filter(i => i.noPurchase).length > 1 ? "s" : ""} excluded)
+                  </span>
+                )}
+              </span>
+            </div>
+          )}
+        </div>
+      );
+    }
+
+    function InstructionsEditor({ instructions, onChange }) {
+      const add = () => onChange([...instructions, { id: Date.now(), text: "" }]);
+      const remove = (id) => onChange(instructions.filter(s => s.id !== id));
+      const update = (id, val) => onChange(instructions.map(s => s.id === id ? { ...s, text: val } : s));
+      const move = (idx, dir) => {
+        const arr = [...instructions];
+        const swap = idx + dir;
+        if (swap < 0 || swap >= arr.length) return;
+        [arr[idx], arr[swap]] = [arr[swap], arr[idx]];
+        onChange(arr);
+      };
+
+      return (
+        <div style={{ background: theme.colors.bgAlt, border: `1px solid ${theme.colors.borderLight}`, borderRadius: 10, padding: "14px 16px", marginBottom: 16 }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 10 }}>
+            <div style={{ fontFamily: theme.fonts.display, fontSize: 14, color: theme.colors.textMain, fontWeight: 700 }}>📋 Instructions</div>
+            <button onClick={add} style={{ background: theme.colors.primary, border: "none", borderRadius: 6, color: "#fff", padding: "5px 12px", cursor: "pointer", fontFamily: theme.fonts.main, fontSize: 12, fontWeight: 700 }}>+ Step</button>
+          </div>
+          {instructions.length === 0 && <div style={{ textAlign: "center", padding: "16px 0", color: "#bba", fontFamily: theme.fonts.main, fontSize: 13, fontStyle: "italic" }}>No steps yet</div>}
+          
+          {instructions.map((step, idx) => (
+            <div key={step.id} style={{ display: "flex", gap: 8, marginBottom: 10, alignItems: "flex-start" }}>
+              <div style={{ display: "flex", flexDirection: "column", gap: 2, paddingTop: 8, flexShrink: 0 }}>
+                <button onClick={() => move(idx, -1)} disabled={idx === 0} style={{ background: "none", border: "1px solid #e0d0c0", borderRadius: 4, cursor: idx === 0 ? "not-allowed" : "pointer", color: idx === 0 ? "#ddd" : "#888", fontSize: 10, padding: "2px 5px", lineHeight: 1 }}>▲</button>
+                <button onClick={() => move(idx, 1)} disabled={idx === instructions.length - 1} style={{ background: "none", border: "1px solid #e0d0c0", borderRadius: 4, cursor: idx === instructions.length - 1 ? "not-allowed" : "pointer", color: idx === instructions.length - 1 ? "#ddd" : "#888", fontSize: 10, padding: "2px 5px", lineHeight: 1 }}>▼</button>
+              </div>
+              <div style={{ width: 26, height: 26, borderRadius: "50%", background: theme.colors.primary, color: "#fff", display: "flex", alignItems: "center", justifyContent: "center", fontFamily: theme.fonts.display, fontSize: 12, fontWeight: 700, flexShrink: 0, marginTop: 6 }}>{idx + 1}</div>
+              <textarea value={step.text} onChange={e => update(step.id, e.target.value)} placeholder={`Step ${idx + 1}...`} rows={2} style={{ flex: 1, resize: "vertical", ...theme.input }} />
+              <button onClick={() => remove(step.id)} style={{ background: "none", border: "none", color: theme.colors.primary, cursor: "pointer", fontSize: 16, padding: "6px 4px", flexShrink: 0 }}>✕</button>
+            </div>
+          ))}
+        </div>
+      );
+    }
+
+    // --- Create/Edit Form Modal ---
+    function RecipeModal({ recipe, onSave, onClose }) {
+      const [form, setForm] = useState(recipe ? { ...recipe } : { ...EMPTY_RECIPE, id: Date.now() });
+      const set = (key, val) => setForm(f => ({ ...f, [key]: val }));
+
+      const profitMargin = () => {
+        const cost = parseFloat(form.ingredientCost) || 0;
+        const sell = parseFloat(form.sellPrice) || 0;
+        if (!sell) return null;
+        return (((sell - cost) / sell) * 100).toFixed(1);
+      };
+      
+      const costPerPortion = () => {
+        const cost = parseFloat(form.ingredientCost) || 0;
+        const portions = parseInt(form.portions) || 0;
+        if (!portions) return null;
+        return (cost / portions).toFixed(2);
+      };
+      
+      const sellPerPortion = () => {
+        const sell = parseFloat(form.sellPrice) || 0;
+        const portions = parseInt(form.portions) || 0;
+        if (!portions) return null;
+        return (sell / portions).toFixed(2);
+      };
+
+      return (
+        <div className="modal-overlay" style={{ position: "fixed", inset: 0, background: "rgba(30,15,5,0.55)", zIndex: 1000, display: "flex", alignItems: "center", justifyContent: "center", padding: 16 }}>
+          <div className="modal-content" style={{ background: theme.colors.bgMain, borderRadius: 16, width: "100%", maxWidth: 700, maxHeight: "92vh", overflowY: "auto", boxShadow: "0 24px 80px rgba(100,40,0,0.25)" }}>
+            <div style={{ padding: "20px 24px 0", borderBottom: `1.5px solid ${theme.colors.borderLight}`, marginBottom: 20, display: "flex", justifyContent: "space-between", alignItems: "flex-start" }}>
+              <div>
+                <div style={{ fontFamily: theme.fonts.display, fontSize: 22, color: theme.colors.textMain, fontWeight: 700 }}>{recipe ? "Edit Recipe" : "New Recipe"}</div>
+                <div style={{ fontSize: 12, color: theme.colors.textAccent, fontFamily: theme.fonts.main }}>Fill in the details below</div>
+              </div>
+              <button onClick={onClose} style={{ background: "none", border: "none", fontSize: 22, color: "#888", cursor: "pointer", padding: 4 }}>✕</button>
+            </div>
+
+            <div style={{ padding: "0 24px 24px" }}>
+              <div style={{ marginBottom: 14 }}>
+                <div style={theme.label}>CARD COLOR</div>
+                <div style={{ display: "flex", gap: 6 }}>
+                  {PALETTE_COLORS.map(c => (
+                    <div key={c} onClick={() => set("imageColor", c)} style={{ width: 24, height: 24, borderRadius: "50%", background: c, cursor: "pointer", border: form.imageColor === c ? "3px solid #3a2a1a" : "3px solid transparent", transition: "border 0.15s" }} />
+                  ))}
+                </div>
+              </div>
+
+              <ImageUpload value={form.photo} onChange={v => set("photo", v)} />
+
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0 16px" }}>
+                <div style={{ gridColumn: "1 / -1" }}>
+                  <Input label="RECIPE NAME" value={form.name} onChange={v => set("name", v)} placeholder="e.g. Beef Bourguignon" />
+                </div>
+                <div style={{ gridColumn: "1 / -1" }}>
+                  <div style={{ marginBottom: 14 }}>
+                    <div style={theme.label}>DESCRIPTION</div>
+                    <textarea value={form.description} onChange={e => set("description", e.target.value)} placeholder="Brief description of the dish..." rows={2} style={{ resize: "vertical", ...theme.input }} />
+                  </div>
+                </div>
+                <Select label="CATEGORY" value={form.category} onChange={v => set("category", v)} options={CATEGORIES} />
+                <Select label="PREP STATION" value={form.station} onChange={v => set("station", v)} options={STATIONS} />
+                <Select label="STATUS" value={form.status} onChange={v => set("status", v)} options={STATUS_OPTIONS} />
+                <Select label="DIFFICULTY" value={form.difficulty} onChange={v => set("difficulty", v)} options={DIFFICULTIES} />
+                {form.status === "Made" && <Input label="DATE MADE" value={form.dateMade} onChange={v => set("dateMade", v)} type="date" />}
+              </div>
+
+              <div style={{ background: theme.colors.bgAlt, border: `1px solid ${theme.colors.borderLight}`, borderRadius: 10, padding: "14px 16px", marginBottom: 16 }}>
+                <CheckboxGroup label="DIETARY & ALLERGEN TAGS" options={DIETARY_TAGS} selected={form.dietaryTags || []} onChange={v => set("dietaryTags", v)} />
+              </div>
+
+              <div style={{ background: theme.colors.bgAlt, border: `1px solid ${theme.colors.borderLight}`, borderRadius: 10, padding: "14px 16px", marginBottom: 16 }}>
+                <div style={{ fontFamily: theme.fonts.display, fontSize: 14, color: theme.colors.textMain, fontWeight: 700, marginBottom: 10 }}>⏱ Timing</div>
+                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: "0 12px" }}>
+                  <Input label="PREP (MIN)" value={form.prepTime} onChange={v => set("prepTime", v)} type="number" min="0" placeholder="15" />
+                  <Input label="COOK (MIN)" value={form.cookTime} onChange={v => set("cookTime", v)} type="number" min="0" placeholder="45" />
+                  <Input label="TOTAL (MIN)" value={form.totalTime || (form.prepTime && form.cookTime ? String(parseInt(form.prepTime||0)+parseInt(form.cookTime||0)) : "")} onChange={v => set("totalTime", v)} type="number" min="0" placeholder="60" />
+                </div>
+              </div>
+
+              {form.status === "Made" && (
+                <div style={{ background: theme.colors.bgAlt, border: `1px solid ${theme.colors.borderLight}`, borderRadius: 10, padding: "14px 16px", marginBottom: 16 }}>
+                  <div style={{ fontFamily: theme.fonts.display, fontSize: 14, color: theme.colors.textMain, fontWeight: 700, marginBottom: 10 }}>★ Ratings</div>
+                  <StarRating label="FLAVOR" value={form.flavorRating} onChange={v => set("flavorRating", v)} />
+                  <StarRating label="PRESENTATION" value={form.presentationRating} onChange={v => set("presentationRating", v)} />
+                </div>
+              )}
+
+              {/* Exact format from screenshot */}
+              <div style={{ background: theme.colors.bgAlt, border: `1px solid ${theme.colors.borderLight}`, borderRadius: 10, padding: "14px 16px", marginBottom: 16 }}>
+                <div style={{ fontFamily: theme.fonts.display, fontSize: 14, color: theme.colors.textMain, fontWeight: 700, marginBottom: 10 }}>💰 Cost & Pricing</div>
+                
+                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: "0 12px" }}>
+                  <Input label="COST ($)" value={form.ingredientCost} onChange={v => set("ingredientCost", v)} type="number" min="0" step="0.01" />
+                  <Input label="SELL ($)" value={form.sellPrice} onChange={v => set("sellPrice", v)} type="number" min="0" step="0.01" />
+                  <Input label="PORTIONS" value={form.portions} onChange={v => set("portions", v)} type="number" min="1" />
+                </div>
+
+                {(costPerPortion() || sellPerPortion() || profitMargin()) && (
+                  <div style={{ display: "flex", gap: 16, flexWrap: "wrap", marginTop: 4, marginBottom: 10 }}>
+                    {costPerPortion() && <div style={{ fontSize: 12, color: theme.colors.textAccent, fontFamily: theme.fonts.main }}>Cost/portion: <strong>${costPerPortion()}</strong></div>}
+                    {sellPerPortion() && <div style={{ fontSize: 12, color: theme.colors.textAccent, fontFamily: theme.fonts.main }}>Sell/portion: <strong>${sellPerPortion()}</strong></div>}
+                    {profitMargin() && <div style={{ fontSize: 12, fontWeight: 700, fontFamily: theme.fonts.main, color: parseFloat(profitMargin()) > 60 ? "#2e7d32" : parseFloat(profitMargin()) > 40 ? "#f57c00" : "#c62828" }}>Live Margin: {profitMargin()}%</div>}
+                  </div>
+                )}
+                
+                <div style={{ marginTop: 14, background: "#fff8f0", border: "1px solid #f0e0d0", borderRadius: 8, padding: "10px 12px" }}>
+                  <div style={{ fontFamily: theme.fonts.main, fontSize: 11, color: theme.colors.textAccent, fontWeight: 700, letterSpacing: 0.5, marginBottom: 6 }}>📊 UNDERSTANDING YOUR MARGIN</div>
+                  <div style={{ fontFamily: theme.fonts.main, fontSize: 11, color: "#5a4030", lineHeight: 1.6, marginBottom: 8 }}>
+                    <strong>Profit margin</strong> = how much of the sell price is profit after ingredient costs.<br/>
+                    <em>Formula: (Sell − Cost) ÷ Sell × 100</em>
+                  </div>
+                  <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                    <div style={{ display: "flex", alignItems: "flex-start", gap: 8 }}>
+                      <span style={{ width: 10, height: 10, borderRadius: "50%", background: "#2e7d32", flexShrink: 0, display: "inline-block", marginTop: 2 }} />
+                      <span style={{ fontFamily: theme.fonts.main, fontSize: 11, color: "#5a4030", lineHeight: 1.4 }}><strong style={{ color: "#2e7d32" }}>Green (&gt;60%)</strong> — healthy, costs well controlled</span>
+                    </div>
+                    <div style={{ display: "flex", alignItems: "flex-start", gap: 8 }}>
+                      <span style={{ width: 10, height: 10, borderRadius: "50%", background: "#f57c00", flexShrink: 0, display: "inline-block", marginTop: 2 }} />
+                      <span style={{ fontFamily: theme.fonts.main, fontSize: 11, color: "#5a4030", lineHeight: 1.4 }}><strong style={{ color: "#f57c00" }}>Orange (40–60%)</strong> — moderate, worth reviewing</span>
+                    </div>
+                    <div style={{ display: "flex", alignItems: "flex-start", gap: 8 }}>
+                      <span style={{ width: 10, height: 10, borderRadius: "50%", background: "#c62828", flexShrink: 0, display: "inline-block", marginTop: 2 }} />
+                      <span style={{ fontFamily: theme.fonts.main, fontSize: 11, color: "#5a4030", lineHeight: 1.4 }}><strong style={{ color: "#c62828" }}>Red (&lt;40%)</strong> — low margin, needs attention before going on the menu</span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div style={{ background: theme.colors.bgAlt, border: `1px solid ${theme.colors.borderLight}`, borderRadius: 10, padding: "14px 16px", marginBottom: 16 }}>
+                <div style={{ fontFamily: theme.fonts.display, fontSize: 14, color: theme.colors.textMain, fontWeight: 700, marginBottom: 12 }}>❄️ Storage & Reheating</div>
+                <Toggle label="Freezer Friendly" value={form.freezerFriendly} onChange={v => set("freezerFriendly", v)} description="Can this dish be frozen?" />
+                <CheckboxGroup label="REHEATING OPTIONS" options={REHEAT_OPTIONS} selected={form.reheating} onChange={v => set("reheating", v)} />
+              </div>
+
+              <div style={{ background: theme.colors.bgAlt, border: `1px solid ${theme.colors.borderLight}`, borderRadius: 10, padding: "14px 16px", marginBottom: 16 }}>
+                <div style={{ fontFamily: theme.fonts.display, fontSize: 14, color: theme.colors.textMain, fontWeight: 700, marginBottom: 12 }}>🍽️ Menu Status</div>
+                <Toggle label="Add to Menu" value={form.onMenu} onChange={v => set("onMenu", v)} description="Should this dish be featured on your menu?" />
+              </div>
+
+              <IngredientsEditor ingredients={form.ingredients || []} onChange={v => set("ingredients", v)} />
+              <InstructionsEditor instructions={form.instructions || []} onChange={v => set("instructions", v)} />
+
+              <div style={{ marginBottom: 20 }}>
+                <div style={theme.label}>NOTES & TIPS</div>
+                <textarea value={form.notes} onChange={e => set("notes", e.target.value)} placeholder="Cooking notes, tips, variations..." rows={3} style={{ resize: "vertical", ...theme.input }} />
+              </div>
+
+              <div style={{ display: "flex", gap: 10, justifyContent: "flex-end" }}>
+                <button onClick={onClose} style={{ padding: "10px 20px", border: "1.5px solid #ddd", borderRadius: 8, background: "#fff", color: "#888", cursor: "pointer", fontFamily: theme.fonts.main, fontSize: 13 }}>Cancel</button>
+                <button onClick={() => form.name.trim() && onSave(form)} style={{ padding: "10px 24px", border: "none", borderRadius: 8, background: theme.colors.primary, color: "#fff", cursor: "pointer", fontFamily: theme.fonts.display, fontSize: 14, fontWeight: 700, opacity: form.name.trim() ? 1 : 0.5 }}>
+                  {recipe ? "Save Changes" : "Add Recipe"}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    function DetailModal({ recipe, onClose, onEdit }) {
+      const [targetPortions, setTargetPortions] = useState(recipe.portions || 1);
+      const basePortions = parseInt(recipe.portions) || 1;
+      const scaleFactor = targetPortions / basePortions;
+
+      const getScaledQty = (qtyStr) => {
+        if (!qtyStr) return "";
+        const parsed = parseCulinaryQty(qtyStr);
+        if (parsed === null) return qtyStr; 
+        const scaled = parsed * scaleFactor;
+        return formatQty(scaled);
+      };
+
+      return (
+        <div className="modal-overlay" style={{ position: "fixed", inset: 0, background: "rgba(30,15,5,0.55)", zIndex: 1000, display: "flex", alignItems: "center", justifyContent: "center", padding: 16 }}>
+          <div className="modal-content" style={{ background: theme.colors.bgMain, borderRadius: 16, width: "100%", maxWidth: 600, maxHeight: "90vh", overflowY: "auto", boxShadow: "0 24px 80px rgba(100,40,0,0.25)" }}>
+            
+            {recipe.photo && (
+              <div style={{ height: 220, overflow: "hidden", position: "relative" }}>
+                <img src={recipe.photo} alt={recipe.name} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+                <div style={{ position: "absolute", bottom: 0, left: 0, right: 0, height: 4, background: recipe.imageColor || theme.colors.primary }} />
+              </div>
+            )}
+
+            <div style={{ padding: "20px 24px" }}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 16 }}>
+                <div>
+                  <div style={{ fontFamily: theme.fonts.display, fontSize: 26, fontWeight: 700, color: theme.colors.textMain }}>{recipe.name}</div>
+                  <div style={{ fontSize: 12, color: theme.colors.primary, fontFamily: theme.fonts.main, textTransform: "uppercase", marginTop: 4 }}>
+                    {recipe.category} • {recipe.station}
+                  </div>
+                </div>
+                <button className="no-print" onClick={onClose} style={{ background: "none", border: "none", fontSize: 22, cursor: "pointer" }}>✕</button>
+              </div>
+
+              {recipe.dietaryTags?.length > 0 && (
+                <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 16 }}>
+                  {recipe.dietaryTags.map(tag => <Badge key={tag} color="#4A6572" outline>{tag}</Badge>)}
+                </div>
+              )}
+
+              {basePortions > 0 && (
+                 <div className="no-print" style={{ background: theme.colors.bgAlt, borderRadius: 10, padding: "12px 16px", marginBottom: 16, display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+                   <span style={{ fontFamily: theme.fonts.display, fontSize: 14, fontWeight: 700, color: theme.colors.textMain }}>📐 Scale Recipe</span>
+                   <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                     <button onClick={() => setTargetPortions(Math.max(1, targetPortions - 1))} style={{ padding: "4px 10px", borderRadius: 4, border: `1px solid ${theme.colors.border}`, background: "#fff", cursor: "pointer" }}>-</button>
+                     <span style={{ fontFamily: theme.fonts.main, fontSize: 14, fontWeight: 700, width: 60, textAlign: "center" }}>{targetPortions} pax</span>
+                     <button onClick={() => setTargetPortions(targetPortions + 1)} style={{ padding: "4px 10px", borderRadius: 4, border: `1px solid ${theme.colors.border}`, background: "#fff", cursor: "pointer" }}>+</button>
+                   </div>
+                 </div>
+              )}
+
+              {recipe.ingredients?.length > 0 && (
+                <div className="page-break-inside-avoid" style={{ background: theme.colors.bgAlt, borderRadius: 10, padding: "12px 16px", marginBottom: 16 }}>
+                  <div style={{ fontFamily: theme.fonts.display, fontSize: 14, fontWeight: 700, color: theme.colors.textMain, marginBottom: 10 }}>🥕 Ingredients</div>
+                  {recipe.ingredients.map((ing, idx) => (
+                    <div key={ing.id || idx} style={{ display: "flex", justifyContent: "space-between", padding: "8px 0", borderBottom: `1px solid ${theme.colors.borderLight}` }}>
+                      <span style={{ fontFamily: theme.fonts.main, fontSize: 13, color: theme.colors.textMain }}>
+                        {ing.qty && <strong>{getScaledQty(ing.qty)} </strong>}
+                        {ing.unit && <span style={{ color: theme.colors.textLight }}>{ing.unit} </span>}
+                        {ing.name} {ing.noPurchase && <Badge color="#2e7d32">On Hand</Badge>}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {recipe.instructions?.length > 0 && (
+                <div className="page-break-inside-avoid" style={{ background: theme.colors.bgAlt, borderRadius: 10, padding: "12px 16px", marginBottom: 16 }}>
+                  <div style={{ fontFamily: theme.fonts.display, fontSize: 14, fontWeight: 700, color: theme.colors.textMain, marginBottom: 12 }}>📋 Instructions</div>
+                  {recipe.instructions.map((step, idx) => (
+                    <div key={step.id || idx} className="page-break-inside-avoid" style={{ display: "flex", gap: 12, marginBottom: 12 }}>
+                      <div style={{ width: 24, height: 24, borderRadius: "50%", background: theme.colors.primary, color: "#fff", display: "flex", alignItems: "center", justifyContent: "center", fontFamily: theme.fonts.display, fontSize: 12, fontWeight: 700, flexShrink: 0 }}>{idx + 1}</div>
+                      <p style={{ fontFamily: theme.fonts.main, fontSize: 13, color: theme.colors.textMain, lineHeight: 1.6, margin: 0 }}>{step.text}</p>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              <div className="no-print" style={{ display: "flex", gap: 10, marginTop: 24 }}>
+                <button onClick={() => window.print()} style={{ padding: "12px 20px", background: "#f0f0f0", border: `1.5px solid #ccc`, borderRadius: 8, color: "#333", cursor: "pointer", fontFamily: theme.fonts.main, fontSize: 13, fontWeight: 700 }}>🖨️ Print</button>
+                <button onClick={onEdit} style={{ flex: 1, padding: "12px", background: theme.colors.primary, border: "none", borderRadius: 8, color: "#fff", cursor: "pointer", fontFamily: theme.fonts.display, fontSize: 14, fontWeight: 700 }}>Edit Recipe</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    // --- Modals for Event Menus ---
+    function MenuModal({ menu, allRecipes, onSave, onClose }) {
+      const [form, setForm] = useState(menu ? { ...menu } : { ...EMPTY_MENU, id: Date.now() });
+
+      const addRecipe = (e) => {
+        const rId = parseInt(e.target.value);
+        if (!rId) return;
+        const recipe = allRecipes.find(r => r.id === rId);
+        if (recipe && !form.items.find(i => i.recipeId === rId)) {
+          setForm({ ...form, items: [...form.items, { recipeId: rId, portions: recipe.portions || 1 }] });
+        }
+        e.target.value = "";
+      };
+
+      const updatePortions = (rId, newPortions) => {
+        setForm({ ...form, items: form.items.map(i => i.recipeId === rId ? { ...i, portions: newPortions } : i) });
+      };
+
+      const removeItem = (rId) => {
+        setForm({ ...form, items: form.items.filter(i => i.recipeId !== rId) });
+      };
+
+      return (
+        <div className="modal-overlay" style={{ position: "fixed", inset: 0, background: "rgba(30,15,5,0.55)", zIndex: 1000, display: "flex", alignItems: "center", justifyContent: "center", padding: 16 }}>
+          <div className="modal-content" style={{ background: theme.colors.bgMain, borderRadius: 16, width: "100%", maxWidth: 600, maxHeight: "92vh", overflowY: "auto", boxShadow: "0 24px 80px rgba(100,40,0,0.25)" }}>
+            <div style={{ padding: "20px 24px" }}>
+              <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 20 }}>
+                <div style={{ fontFamily: theme.fonts.display, fontSize: 22, fontWeight: 700 }}>{menu ? "Edit Event Menu" : "New Event Menu"}</div>
+                <button onClick={onClose} style={{ background: "none", border: "none", fontSize: 22, cursor: "pointer" }}>✕</button>
+              </div>
+
+              <Input label="Event Name" value={form.name} onChange={v => setForm({...form, name: v})} placeholder="e.g. Saturday Catering Launch" />
+              <Input label="Event Date" value={form.date} onChange={v => setForm({...form, date: v})} type="date" />
+
+              <div style={{ background: theme.colors.bgAlt, border: `1px solid ${theme.colors.borderLight}`, borderRadius: 10, padding: "14px 16px", marginBottom: 16 }}>
+                <div style={{ fontFamily: theme.fonts.display, fontSize: 14, fontWeight: 700, marginBottom: 10 }}>🍽️ Menu Items</div>
+                
+                <Select label="Add a Recipe" value="" onChange={addRecipe} options={[{value: "", label: "-- Select a recipe --"}, ...allRecipes.map(r => ({value: r.id, label: r.name}))]} />
+                
+                {form.items.map(item => {
+                  const recipe = allRecipes.find(r => r.id === item.recipeId);
+                  if (!recipe) return null;
+                  return (
+                    <div key={item.recipeId} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "8px 0", borderBottom: "1px solid #f0e0d0" }}>
+                      <span style={{ fontFamily: theme.fonts.main, fontSize: 14 }}>{recipe.name}</span>
+                      <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                        <span style={theme.label}>Portions:</span>
+                        <input type="number" value={item.portions} onChange={e => updatePortions(item.recipeId, parseInt(e.target.value)||1)} style={{ ...theme.input, width: 60, padding: "4px", marginBottom: 0 }} min="1" />
+                        <button onClick={() => removeItem(item.recipeId)} style={{ background: "none", border: "none", color: theme.colors.primary, cursor: "pointer", fontSize: 16 }}>✕</button>
+                      </div>
+                    </div>
+                  );
+                })}
+                {form.items.length === 0 && <div style={{ fontSize: 12, color: theme.colors.textLight, fontStyle: "italic" }}>No recipes added yet.</div>}
+              </div>
+
+              <div style={{ display: "flex", gap: 10, justifyContent: "flex-end", marginTop: 24 }}>
+                <button onClick={() => form.name.trim() && onSave(form)} style={{ padding: "10px 24px", border: "none", borderRadius: 8, background: theme.colors.primary, color: "#fff", cursor: "pointer", fontFamily: theme.fonts.display, fontSize: 14, fontWeight: 700 }}>Save Menu</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    function MenuDetailModal({ menu, allRecipes, onClose, onEdit }) {
+      // Aggregate Grocery List & Financials
+      let totalCost = 0;
+      let totalSell = 0;
+      const groceryMap = {};
+
+      menu.items.forEach(item => {
+        const r = allRecipes.find(x => x.id === item.recipeId);
+        if (!r) return;
+        
+        const scale = item.portions / (parseFloat(r.portions) || 1);
+        totalCost += (parseFloat(r.ingredientCost) || 0) * scale;
+        totalSell += (parseFloat(r.sellPrice) || 0) * scale;
+
+        r.ingredients.forEach(ing => {
+          if (ing.noPurchase) return; 
+          
+          const normName = ing.name.trim().toLowerCase();
+          const key = `${normName}_${ing.unit}`;
+          
+          if (!groceryMap[key]) groceryMap[key] = { name: ing.name.trim(), unit: ing.unit, qty: 0, textNotes: [] };
+          
+          const parsed = parseCulinaryQty(ing.qty);
+          if (parsed !== null) {
+            groceryMap[key].qty += (parsed * scale);
+          } else if (ing.qty) {
+            groceryMap[key].textNotes.push(ing.qty);
+          }
+        });
+      });
+
+      const groceryList = Object.values(groceryMap).sort((a, b) => a.name.localeCompare(b.name));
+      const margin = totalSell > 0 ? (((totalSell - totalCost) / totalSell) * 100).toFixed(1) : 0;
+
+      return (
+        <div className="modal-overlay" style={{ position: "fixed", inset: 0, background: "rgba(30,15,5,0.55)", zIndex: 1000, display: "flex", alignItems: "center", justifyContent: "center", padding: 16 }}>
+          <div className="modal-content" style={{ background: theme.colors.bgMain, borderRadius: 16, width: "100%", maxWidth: 600, maxHeight: "90vh", overflowY: "auto", boxShadow: "0 24px 80px rgba(100,40,0,0.25)" }}>
+            <div style={{ padding: "24px" }}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 20 }}>
+                <div>
+                  <div style={{ fontFamily: theme.fonts.display, fontSize: 26, fontWeight: 700 }}>{menu.name}</div>
+                  {menu.date && <div style={{ fontSize: 13, color: theme.colors.textAccent, marginTop: 4 }}>Event Date: {new Date(menu.date).toLocaleDateString()}</div>}
+                </div>
+                <button className="no-print" onClick={onClose} style={{ background: "none", border: "none", fontSize: 22, cursor: "pointer" }}>✕</button>
+              </div>
+
+              {/* Financial Summary */}
+              <div className="page-break-inside-avoid" style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 12, background: theme.colors.bgAlt, borderRadius: 10, padding: "16px", marginBottom: 20, border: `1px solid ${theme.colors.borderLight}` }}>
+                <div>
+                  <div style={theme.label}>Est. Food Cost</div>
+                  <div style={{ fontFamily: theme.fonts.display, fontSize: 18, fontWeight: 700 }}>${totalCost.toFixed(2)}</div>
+                </div>
+                <div>
+                  <div style={theme.label}>Est. Revenue</div>
+                  <div style={{ fontFamily: theme.fonts.display, fontSize: 18, fontWeight: 700, color: "#2e7d32" }}>${totalSell.toFixed(2)}</div>
+                </div>
+                <div>
+                  <div style={theme.label}>Overall Margin</div>
+                  <div style={{ fontFamily: theme.fonts.display, fontSize: 18, fontWeight: 700, color: margin > 60 ? "#2e7d32" : margin > 40 ? "#f57c00" : "#c62828" }}>{margin}%</div>
+                </div>
+              </div>
+
+              {/* Recipes Included */}
+              <div className="page-break-inside-avoid" style={{ marginBottom: 24 }}>
+                <div style={{ fontFamily: theme.fonts.display, fontSize: 16, fontWeight: 700, marginBottom: 10 }}>🍽️ Menu Items & Portions</div>
+                {menu.items.map(item => {
+                  const r = allRecipes.find(x => x.id === item.recipeId);
+                  return r ? (
+                    <div key={item.recipeId} style={{ display: "flex", justifyContent: "space-between", padding: "6px 0", borderBottom: `1px dashed ${theme.colors.border}` }}>
+                      <span style={{ fontFamily: theme.fonts.main, fontSize: 14 }}>{r.name}</span>
+                      <strong style={{ fontFamily: theme.fonts.main, fontSize: 14 }}>{item.portions} pax</strong>
+                    </div>
+                  ) : null;
+                })}
+              </div>
+
+              {/* Master Grocery List */}
+              <div className="page-break-inside-avoid" style={{ background: "#fff", border: `1px solid ${theme.colors.border}`, borderRadius: 10, padding: "16px" }}>
+                <div style={{ fontFamily: theme.fonts.display, fontSize: 16, fontWeight: 700, marginBottom: 12, display: "flex", justifyContent: "space-between" }}>
+                  🛍️ Master Grocery List
+                  <span style={{ fontSize: 11, fontWeight: 400, color: theme.colors.textLight }}>*Excludes 'On Hand' items</span>
+                </div>
+                
+                {groceryList.length === 0 ? (
+                  <div style={{ fontSize: 13, color: "#888", fontStyle: "italic" }}>No ingredients needed.</div>
+                ) : (
+                  <div style={{ display: "grid", gridTemplateColumns: "1fr", gap: 8 }}>
+                    {groceryList.map((item, idx) => (
+                      <div key={idx} style={{ display: "flex", alignItems: "center", gap: 10, padding: "4px 0" }}>
+                        <input type="checkbox" className="no-print" style={{ width: 16, height: 16 }} />
+                        <span style={{ fontFamily: theme.fonts.main, fontSize: 14 }}>
+                          {item.qty > 0 && <strong>{formatQty(item.qty)} </strong>}
+                          {item.textNotes.length > 0 && <strong>{item.textNotes.join(", ")} </strong>}
+                          {item.unit && <span style={{ color: theme.colors.textLight }}>{item.unit} </span>}
+                          {item.name}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <div className="no-print" style={{ display: "flex", gap: 10, marginTop: 24 }}>
+                <button onClick={() => window.print()} style={{ padding: "12px 20px", background: "#f0f0f0", border: `1.5px solid #ccc`, borderRadius: 8, cursor: "pointer", fontFamily: theme.fonts.main, fontSize: 13, fontWeight: 700 }}>🖨️ Print List</button>
+                <button onClick={onEdit} style={{ flex: 1, padding: "12px", background: theme.colors.primary, border: "none", borderRadius: 8, color: "#fff", cursor: "pointer", fontFamily: theme.fonts.display, fontSize: 14, fontWeight: 700 }}>Edit Event</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    // --- Main App ---
+    function App() {
+      const [activeTab, setActiveTab] = useState("recipes"); // "recipes" or "menus"
+      
+      const [recipes, setRecipes] = useState([]);
+      const [menus, setMenus] = useState([]);
+      
+      const [showRecipeForm, setShowRecipeForm] = useState(false);
+      const [editRecipe, setEditRecipe] = useState(null);
+      const [viewRecipe, setViewRecipe] = useState(null);
+
+      const [showMenuForm, setShowMenuForm] = useState(false);
+      const [editMenu, setEditMenu] = useState(null);
+      const [viewMenu, setViewMenu] = useState(null);
+
+      const [search, setSearch] = useState("");
+      const [filterCategory, setFilterCategory] = useState("All");
+      const [filterStation, setFilterStation] = useState("All Stations");
+
+      // Load Data
+      useEffect(() => {
+        try {
+          const storedR = localStorage.getItem("drop_kitchen_recipes");
+          if (storedR) setRecipes(JSON.parse(storedR));
+          const storedM = localStorage.getItem("drop_kitchen_menus");
+          if (storedM) setMenus(JSON.parse(storedM));
+        } catch (e) { console.error("Load error", e); }
+      }, []);
+
+      // Save Data
+      const saveRecipes = (updated) => { setRecipes(updated); localStorage.setItem("drop_kitchen_recipes", JSON.stringify(updated)); };
+      const saveMenus = (updated) => { setMenus(updated); localStorage.setItem("drop_kitchen_menus", JSON.stringify(updated)); };
+
+      const filteredRecipes = useMemo(() => {
+        return recipes.filter(r => {
+          if (search && !r.name.toLowerCase().includes(search.toLowerCase())) return false;
+          if (filterCategory !== "All" && r.category !== filterCategory) return false;
+          if (filterStation !== "All Stations" && r.station !== filterStation) return false;
+          return true;
+        });
+      }, [recipes, search, filterCategory, filterStation]);
+
+      return (
+        <div style={{ minHeight: "100vh", fontFamily: theme.fonts.main }}>
+          
+          <div className="hide-on-print" style={{ background: "#2a1a0a", padding: "24px 24px 0" }}>
+            <div style={{ maxWidth: 1100, margin: "0 auto" }}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 16, marginBottom: 20 }}>
+                <div>
+                  <div style={{ fontFamily: theme.fonts.display, fontSize: 28, fontWeight: 900, color: "#fff" }}>🍳 The D.R.O.P. Kitchen</div>
+                  <div style={{ fontSize: 12, color: "#c9a87a", letterSpacing: 2, textTransform: "uppercase", marginTop: 4 }}>Management System</div>
+                </div>
+                <button 
+                  onClick={() => activeTab === 'recipes' ? setShowRecipeForm(true) : setShowMenuForm(true)} 
+                  style={{ background: theme.colors.primary, border: "none", borderRadius: 8, padding: "12px 24px", color: "#fff", cursor: "pointer", fontFamily: theme.fonts.display, fontSize: 14, fontWeight: 700 }}
+                >
+                  {activeTab === 'recipes' ? "+ Add Recipe" : "+ Create Menu"}
+                </button>
+              </div>
+
+              {/* Navigation Tabs */}
+              <div style={{ display: "flex", gap: 30 }}>
+                <div onClick={() => setActiveTab("recipes")} style={{ paddingBottom: 16, cursor: "pointer", color: activeTab === "recipes" ? "#fff" : "#888", borderBottom: activeTab === "recipes" ? `3px solid ${theme.colors.primary}` : "3px solid transparent", fontFamily: theme.fonts.main, fontSize: 14, fontWeight: activeTab === "recipes" ? 700 : 400, transition: "color 0.2s" }}>
+                  Recipe Book
+                </div>
+                <div onClick={() => setActiveTab("menus")} style={{ paddingBottom: 16, cursor: "pointer", color: activeTab === "menus" ? "#fff" : "#888", borderBottom: activeTab === "menus" ? `3px solid ${theme.colors.primary}` : "3px solid transparent", fontFamily: theme.fonts.main, fontSize: 14, fontWeight: activeTab === "menus" ? 700 : 400, transition: "color 0.2s" }}>
+                  Event Menus
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* RECIPE BOOK VIEW */}
+          {activeTab === "recipes" && (
+            <>
+              <div className="hide-on-print" style={{ background: "#fff", borderBottom: `1.5px solid ${theme.colors.borderLight}`, padding: "16px 24px" }}>
+                <div style={{ maxWidth: 1100, margin: "0 auto", display: "flex", gap: 12, flexWrap: "wrap" }}>
+                  <input value={search} onChange={e => setSearch(e.target.value)} placeholder="🔍 Search recipes..." style={{ ...theme.input, maxWidth: 300, borderRadius: 20 }} />
+                  <select value={filterCategory} onChange={e => setFilterCategory(e.target.value)} style={{ ...theme.input, maxWidth: 180, borderRadius: 20 }}>
+                    <option>All Categories</option>
+                    {CATEGORIES.map(c => <option key={c}>{c}</option>)}
+                  </select>
+                  <select value={filterStation} onChange={e => setFilterStation(e.target.value)} style={{ ...theme.input, maxWidth: 180, borderRadius: 20 }}>
+                    <option>All Stations</option>
+                    {STATIONS.map(s => <option key={s}>{s}</option>)}
+                  </select>
+                </div>
+              </div>
+
+              <div className="hide-on-print" style={{ maxWidth: 1100, margin: "0 auto", padding: "24px", display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(280px, 1fr))", gap: 20 }}>
+                {filteredRecipes.map(recipe => (
+                   <div key={recipe.id} onClick={() => setViewRecipe(recipe)} style={{ background: "#fff", borderRadius: 14, overflow: "hidden", border: `1.5px solid ${theme.colors.borderLight}`, cursor: "pointer", display: "flex", flexDirection: "column", boxShadow: "0 4px 15px rgba(0,0,0,0.03)" }}>
+                     
+                     <div style={{ height: 160, background: recipe.imageColor || theme.colors.primary, overflow: "hidden", position: "relative" }}>
+                       {recipe.photo && <img src={recipe.photo} alt={recipe.name} style={{ width: "100%", height: "100%", objectFit: "cover" }} />}
+                     </div>
+
+                     <div style={{ padding: "16px", flex: 1 }}>
+                       <div style={{ fontFamily: theme.fonts.display, fontSize: 18, fontWeight: 700, color: theme.colors.textMain, marginBottom: 4 }}>{recipe.name}</div>
+                       <div style={{ fontSize: 11, color: theme.colors.primary, textTransform: "uppercase", marginBottom: 12 }}>
+                         {recipe.category} {recipe.station !== "Unassigned" && `• ${recipe.station}`}
+                       </div>
+                       
+                       {recipe.dietaryTags?.length > 0 && (
+                          <div style={{ display: "flex", gap: 4, flexWrap: "wrap", marginBottom: 10 }}>
+                            {recipe.dietaryTags.map(tag => <Badge key={tag} color="#4A6572" outline>{tag}</Badge>)}
+                          </div>
+                       )}
+                     </div>
+                     <div style={{ padding: "10px 16px", borderTop: "1px solid #f5ebe0", display: "flex", gap: 8, background: "#fffdf9" }}>
+                        <button onClick={e => { e.stopPropagation(); setEditRecipe(recipe); setShowRecipeForm(true); }} style={{ flex: 1, padding: "6px 0", background: "#fff", border: `1.5px solid ${theme.colors.border}`, borderRadius: 6, color: theme.colors.textAccent, cursor: "pointer", fontFamily: theme.fonts.main, fontSize: 12 }}>Edit</button>
+                        <button onClick={e => { e.stopPropagation(); if (window.confirm("Delete recipe?")) saveRecipes(recipes.filter(r => r.id !== recipe.id)); }} style={{ padding: "6px 12px", background: "#fff5f5", border: "1.5px solid #ffd5d5", borderRadius: 6, color: theme.colors.primary, cursor: "pointer" }}>✕</button>
+                     </div>
+                   </div>
+                ))}
+                {filteredRecipes.length === 0 && <div style={{ gridColumn: "1/-1", textAlign: "center", padding: "60px 20px" }}>No recipes found.</div>}
+              </div>
+            </>
+          )}
+
+          {/* EVENT MENUS VIEW */}
+          {activeTab === "menus" && (
+            <div className="hide-on-print" style={{ maxWidth: 1100, margin: "0 auto", padding: "24px", display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(320px, 1fr))", gap: 20 }}>
+              {menus.map(menu => (
+                <div key={menu.id} onClick={() => setViewMenu(menu)} style={{ background: "#fff", borderRadius: 14, overflow: "hidden", border: `1.5px solid ${theme.colors.borderLight}`, cursor: "pointer", display: "flex", flexDirection: "column", boxShadow: "0 4px 15px rgba(0,0,0,0.03)" }}>
+                  <div style={{ padding: "20px", flex: 1 }}>
+                    <div style={{ fontFamily: theme.fonts.display, fontSize: 20, fontWeight: 700, color: theme.colors.textMain }}>{menu.name}</div>
+                    {menu.date && <div style={{ fontSize: 12, color: theme.colors.textAccent, marginTop: 4 }}>{new Date(menu.date).toLocaleDateString()}</div>}
+                    <div style={{ marginTop: 16, fontSize: 13, fontFamily: theme.fonts.main, color: "#666" }}>
+                      <strong>{menu.items.length}</strong> Menu Items Included
+                    </div>
+                  </div>
+                  <div style={{ padding: "10px 16px", borderTop: "1px solid #f5ebe0", display: "flex", gap: 8, background: "#fffdf9" }}>
+                    <button onClick={e => { e.stopPropagation(); setEditMenu(menu); setShowMenuForm(true); }} style={{ flex: 1, padding: "6px 0", background: "#fff", border: `1.5px solid ${theme.colors.border}`, borderRadius: 6, color: theme.colors.textAccent, cursor: "pointer", fontFamily: theme.fonts.main, fontSize: 12 }}>Edit</button>
+                    <button onClick={e => { e.stopPropagation(); if(window.confirm("Delete menu?")) saveMenus(menus.filter(m => m.id !== menu.id)); }} style={{ padding: "6px 12px", background: "#fff5f5", border: "1.5px solid #ffd5d5", borderRadius: 6, color: theme.colors.primary, cursor: "pointer" }}>✕</button>
+                  </div>
+                </div>
+              ))}
+              {menus.length === 0 && <div style={{ gridColumn: "1/-1", textAlign: "center", padding: "60px 20px" }}>No event menus created yet.</div>}
+            </div>
+          )}
+
+          {/* Render Modals */}
+          {showRecipeForm && <RecipeModal recipe={editRecipe} onSave={(f) => { const idx = recipes.findIndex(r=>r.id===f.id); saveRecipes(idx>=0 ? recipes.map(r=>r.id===f.id?f:r) : [f,...recipes]); setShowRecipeForm(false); setEditRecipe(null); }} onClose={() => { setShowRecipeForm(false); setEditRecipe(null); }} />}
+          {viewRecipe && !showRecipeForm && <DetailModal recipe={viewRecipe} onClose={() => setViewRecipe(null)} onEdit={() => { setEditRecipe(viewRecipe); setShowRecipeForm(true); setViewRecipe(null); }} />}
+          
+          {showMenuForm && <MenuModal menu={editMenu} allRecipes={recipes} onSave={(f) => { const idx = menus.findIndex(m=>m.id===f.id); saveMenus(idx>=0 ? menus.map(m=>m.id===f.id?f:m) : [f,...menus]); setShowMenuForm(false); setEditMenu(null); }} onClose={() => { setShowMenuForm(false); setEditMenu(null); }} />}
+          {viewMenu && !showMenuForm && <MenuDetailModal menu={viewMenu} allRecipes={recipes} onClose={() => setViewMenu(null)} onEdit={() => { setEditMenu(viewMenu); setShowMenuForm(true); setViewMenu(null); }} />}
+        </div>
+      );
+    }
+
+    const root = ReactDOM.createRoot(document.getElementById('root'));
+    root.render(<App />);
+  </script>
+</body>
+</html>
